@@ -1,0 +1,157 @@
+name: Build Tauri
+
+# Servizio di build riutilizzabile.
+# Uso 1: Actions -> "Build Tauri" -> Run workflow (compila questo repo o un altro repo).
+# Uso 2: da un altro repo/workflow:  uses: jphztls/b4n6-w/.github/workflows/build.yml@main
+on:
+  workflow_dispatch:
+    inputs:
+      source_repo:
+        description: "Repo da compilare (owner/nome). Vuoto = app di prova in sample-app/"
+        type: string
+        default: ""
+      source_ref:
+        description: "Branch, tag o commit del repo sorgente (vuoto = default)"
+        type: string
+        default: ""
+      project_path:
+        description: "Cartella del progetto Tauri (quella con src-tauri/). Vuoto = auto"
+        type: string
+        default: ""
+      windows:
+        description: "Build Windows (exe + msi + NSIS)"
+        type: boolean
+        default: true
+      macos:
+        description: "Build macOS universal (.app + .dmg)"
+        type: boolean
+        default: true
+      linux:
+        description: "Build Linux (AppImage + deb + rpm)"
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      source_repo: { type: string, default: "" }
+      source_ref: { type: string, default: "" }
+      project_path: { type: string, default: "" }
+      windows: { type: boolean, default: true }
+      macos: { type: boolean, default: true }
+      linux: { type: boolean, default: false }
+    secrets:
+      source_token:
+        required: false
+        description: "PAT per leggere un repo sorgente privato"
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        shell: bash
+        run: |
+          items=()
+          [ "${{ inputs.windows }}" = "true" ] && items+=('{"name":"windows","os":"windows-latest","args":""}')
+          [ "${{ inputs.macos }}" = "true" ] && items+=('{"name":"macos-universal","os":"macos-latest","args":"--target universal-apple-darwin"}')
+          [ "${{ inputs.linux }}" = "true" ] && items+=('{"name":"linux","os":"ubuntu-22.04","args":""}')
+          joined=$(IFS=,; echo "${items[*]}")
+          echo "matrix={\"include\":[${joined}]}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.matrix != '{"include":[]}'
+    name: build-${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout (questo repo, app di prova)
+        if: inputs.source_repo == ''
+        uses: actions/checkout@v4
+
+      - name: Checkout (repo sorgente)
+        if: inputs.source_repo != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.source_repo }}
+          ref: ${{ inputs.source_ref }}
+          token: ${{ secrets.source_token || github.token }}
+
+      - name: Trova la cartella del progetto
+        id: proj
+        shell: bash
+        run: |
+          p="${{ inputs.project_path }}"
+          if [ -z "$p" ]; then
+            if [ -z "${{ inputs.source_repo }}" ]; then p="sample-app"
+            elif [ -d src-tauri ]; then p="."
+            else
+              f=$(find . -maxdepth 3 -name tauri.conf.json -not -path "*/node_modules/*" | head -1)
+              [ -n "$f" ] && p=$(dirname "$(dirname "$f")") || { echo "Nessun src-tauri trovato"; exit 1; }
+            fi
+          fi
+          echo "path=$p" >> "$GITHUB_OUTPUT"
+          echo "Progetto: $p"
+
+      - name: Dipendenze di sistema (Linux)
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libxdo-dev
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      - uses: pnpm/action-setup@v4
+        if: hashFiles(format('{0}/pnpm-lock.yaml', steps.proj.outputs.path)) != ''
+        with:
+          version: latest
+          package_json_file: ${{ steps.proj.outputs.path }}/package.json
+
+      - name: Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.name == 'macos-universal' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "${{ steps.proj.outputs.path }}/src-tauri -> target"
+
+      - name: Dipendenze frontend
+        shell: bash
+        working-directory: ${{ steps.proj.outputs.path }}
+        run: |
+          if [ ! -f package.json ]; then echo "Nessun package.json, salto"; exit 0; fi
+          if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile
+          elif [ -f yarn.lock ]; then yarn install --frozen-lockfile
+          elif [ -f package-lock.json ]; then npm ci
+          else npm install; fi
+
+      - name: Build Tauri
+        id: tauri
+        uses: tauri-apps/tauri-action@v0
+        with:
+          projectPath: ${{ steps.proj.outputs.path }}
+          args: ${{ matrix.args }}
+
+      - name: Raccogli artefatti
+        shell: bash
+        run: |
+          mkdir out
+          echo '${{ steps.tauri.outputs.artifactPaths }}' | jq -r '.[]' | while IFS= read -r f; do
+            [ -f "$f" ] && cp "$f" out/
+          done
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
