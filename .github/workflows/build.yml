@@ -21,7 +21,7 @@ on:
       windows:
         description: "Build Windows (exe + msi + NSIS)"
         type: boolean
-        default: true
+        default: false
       macos:
         description: "Build macOS universal (.app + .dmg)"
         type: boolean
@@ -39,7 +39,7 @@ on:
       source_repo: { type: string, default: "" }
       source_ref: { type: string, default: "" }
       project_path: { type: string, default: "" }
-      windows: { type: boolean, default: true }
+      windows: { type: boolean, default: false }
       macos: { type: boolean, default: true }
       linux: { type: boolean, default: false }
       macos_runner: { type: string, default: "macos-15-intel" }
