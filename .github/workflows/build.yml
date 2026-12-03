@@ -145,8 +145,8 @@ jobs:
         shell: bash
         run: |
           mkdir out
-          echo '${{ steps.tauri.outputs.artifactPaths }}' | jq -r '.[]' | while IFS= read -r f; do
-            [ -f "$f" ] && cp "$f" out/
+          echo '${{ steps.tauri.outputs.artifactPaths }}' | jq -r '.[]' | tr -d '\r' | while IFS= read -r f; do
+            if [ -f "$f" ]; then cp "$f" out/; fi
           done
           ls -la out
 
