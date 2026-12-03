@@ -31,9 +31,9 @@ on:
         type: boolean
         default: false
       macos_runner:
-        description: "Runner macOS (macos-latest = Apple Silicon; macos-15-intel se i runner arm64 sono pieni)"
+        description: "Runner macOS (macos-15-intel affidabile; macos-latest = Apple Silicon, spesso in coda)"
         type: string
-        default: "macos-latest"
+        default: "macos-15-intel"
   workflow_call:
     inputs:
       source_repo: { type: string, default: "" }
@@ -42,7 +42,7 @@ on:
       windows: { type: boolean, default: true }
       macos: { type: boolean, default: true }
       linux: { type: boolean, default: false }
-      macos_runner: { type: string, default: "macos-latest" }
+      macos_runner: { type: string, default: "macos-15-intel" }
     secrets:
       source_token:
         required: false
