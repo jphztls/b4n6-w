@@ -30,6 +30,10 @@ on:
         description: "Build Linux (AppImage + deb + rpm)"
         type: boolean
         default: false
+      macos_runner:
+        description: "Runner macOS (macos-latest = Apple Silicon; macos-15-intel se i runner arm64 sono pieni)"
+        type: string
+        default: "macos-latest"
   workflow_call:
     inputs:
       source_repo: { type: string, default: "" }
@@ -38,6 +42,7 @@ on:
       windows: { type: boolean, default: true }
       macos: { type: boolean, default: true }
       linux: { type: boolean, default: false }
+      macos_runner: { type: string, default: "macos-latest" }
     secrets:
       source_token:
         required: false
@@ -57,7 +62,7 @@ jobs:
         run: |
           items=()
           [ "${{ inputs.windows }}" = "true" ] && items+=('{"name":"windows","os":"windows-latest","args":""}')
-          [ "${{ inputs.macos }}" = "true" ] && items+=('{"name":"macos-universal","os":"macos-latest","args":"--target universal-apple-darwin"}')
+          [ "${{ inputs.macos }}" = "true" ] && items+=('{"name":"macos-universal","os":"${{ inputs.macos_runner }}","args":"--target universal-apple-darwin"}')
           [ "${{ inputs.linux }}" = "true" ] && items+=('{"name":"linux","os":"ubuntu-22.04","args":""}')
           joined=$(IFS=,; echo "${items[*]}")
           echo "matrix={\"include\":[${joined}]}" >> "$GITHUB_OUTPUT"
