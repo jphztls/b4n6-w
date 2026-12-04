@@ -39,6 +39,6 @@ jobs:
           while read ref sha; do
             d=$(gh api "repos/$REPO/commits/$sha" --jq .commit.committer.date)
             if [ "$(date -u -d "$d" +%s)" -le "$limit" ]; then
-              echo "Cancello $ref"; gh api -X DELETE "repos/$REPO/git/${ref#refs/}"
+              echo "Cancello $ref"; gh api -X DELETE "repos/$REPO/git/$ref"
             fi
           done
