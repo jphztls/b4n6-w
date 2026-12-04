@@ -1,0 +1,44 @@
+name: Cleanup
+
+# Cancella le pre-release temporanee build-* (con i loro tag) e i branch tmp/*.
+# Lanciato dopo il download dei file; il giro notturno è solo una rete di sicurezza.
+on:
+  workflow_dispatch:
+    inputs:
+      min_age_minutes:
+        description: "Cancella solo elementi più vecchi di N minuti (0 = tutti)"
+        type: string
+        default: "0"
+  schedule:
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      AGE: ${{ inputs.min_age_minutes || '360' }}
+    steps:
+      - name: Pre-release build-*
+        run: |
+          limit=$(date -u -d "-${AGE} minutes" +%s)
+          gh api "repos/$REPO/releases?per_page=100" --jq '.[]|select(.tag_name|startswith("build-"))|"\(.tag_name) \(.created_at)"' |
+          while read tag created; do
+            if [ "$(date -u -d "$created" +%s)" -le "$limit" ]; then
+              echo "Cancello $tag"; gh release delete "$tag" -R "$REPO" --yes --cleanup-tag
+            fi
+          done
+      - name: Branch tmp/*
+        run: |
+          limit=$(date -u -d "-${AGE} minutes" +%s)
+          gh api "repos/$REPO/git/matching-refs/heads/tmp/" --jq '.[]|"\(.ref) \(.object.sha)"' |
+          while read ref sha; do
+            d=$(gh api "repos/$REPO/commits/$sha" --jq .commit.committer.date)
+            if [ "$(date -u -d "$d" +%s)" -le "$limit" ]; then
+              echo "Cancello $ref"; gh api -X DELETE "repos/$REPO/git/${ref#refs/}"
+            fi
+          done
