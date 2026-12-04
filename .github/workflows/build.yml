@@ -30,6 +30,10 @@ on:
         description: "Build Linux (AppImage + deb + rpm)"
         type: boolean
         default: false
+      release:
+        description: "Pubblica anche una pre-release temporanea con i file (serve a Claude per scaricarli)"
+        type: boolean
+        default: true
       macos_runner:
         description: "Runner macOS (macos-15-intel affidabile; macos-latest = Apple Silicon, spesso in coda)"
         type: string
@@ -43,6 +47,7 @@ on:
       macos: { type: boolean, default: true }
       linux: { type: boolean, default: false }
       macos_runner: { type: string, default: "macos-15-intel" }
+      release: { type: boolean, default: false }
     secrets:
       source_token:
         required: false
@@ -160,3 +165,24 @@ jobs:
           name: ${{ matrix.name }}
           path: out/*
           if-no-files-found: error
+
+  release:
+    needs: build
+    if: inputs.release && !cancelled() && needs.build.result != 'skipped'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Crea pre-release temporanea
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la dist
+          gh release create "build-${{ github.run_id }}" dist/* \
+            -R "${{ github.repository }}" --prerelease \
+            --title "Build ${{ github.run_id }}" \
+            --notes "Build temporanea di ${{ inputs.source_repo || 'sample-app' }}. Puo' essere cancellata."
